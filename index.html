@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tournoi du Pouvoir — Battle Royale</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#05060f; font-family:'Segoe UI',Arial,sans-serif; user-select:none; }
+  canvas { display:block; }
+  .overlay { position:fixed; inset:0; background:rgba(3,4,12,.92); color:#fff; display:flex; align-items:center; justify-content:center; z-index:20; }
+  .panel { max-width:980px; width:92%; max-height:88vh; overflow-y:auto; padding:28px 34px; border:1px solid #3a3f66; border-radius:14px; background:linear-gradient(160deg,#121532,#0a0b1d); box-shadow:0 0 60px rgba(255,140,0,.15); }
+  h1 { font-size:30px; letter-spacing:1px; background:linear-gradient(90deg,#ffb347,#ff8008,#ffd76e); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  h2 { margin:18px 0 8px; font-size:17px; color:#ffd76e; }
+  .rules { color:#c9cdf0; font-size:14px; line-height:1.6; }
+  .rules b { color:#fff; }
+  .uni-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(215px,1fr)); gap:10px; margin-top:6px; }
+  .uni-card { border:1px solid #2c3157; border-radius:8px; padding:8px 10px; background:#10132b; }
+  .uni-title { font-weight:700; font-size:13px; margin-bottom:5px; }
+  .fighter-row { display:flex; justify-content:space-between; font-size:12px; color:#aab0d8; padding:1px 0; }
+  .lv { font-weight:700; }
+  .btn { margin-top:22px; display:inline-block; padding:12px 34px; font-size:18px; font-weight:700; color:#0a0b1d; background:linear-gradient(90deg,#ffb347,#ff8008); border:none; border-radius:8px; cursor:pointer; }
+  .btn:hover { filter:brightness(1.1); }
+  #endScreen { display:none; }
+  #endScreen .big { font-size:44px; font-weight:800; text-align:center; }
+  .cat { font-size:11px; opacity:.75; margin-left:6px; }
+  #hudTop { position:fixed; top:10px; left:12px; z-index:10; color:#fff; font-size:14px; text-shadow:0 1px 3px #000; pointer-events:none; }
+  #uniBars { margin-top:6px; font-size:11px; }
+  .ub { display:flex; align-items:center; gap:6px; margin-bottom:3px; }
+  .ub .bar { height:7px; border-radius:4px; background:currentColor; }
+  #feed { position:fixed; top:12px; right:14px; width:290px; z-index:10; text-align:right; font-size:13px; color:#fff; pointer-events:none; }
+  .feedline { margin-bottom:4px; text-shadow:0 1px 3px #000; animation:fade 6s forwards; }
+  @keyframes fade { 0%{opacity:1} 80%{opacity:1} 100%{opacity:0} }
+  #playerBar { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); width:420px; z-index:10; color:#fff; text-align:center; pointer-events:none; text-shadow:0 1px 3px #000; }
+  #hpOuter { height:18px; border:2px solid #ffffff55; border-radius:10px; background:#000a; overflow:hidden; }
+  #hpInner { height:100%; width:100%; background:linear-gradient(90deg,#ff8008,#ffd76e); transition:width .15s; }
+  #cool { font-size:12px; margin-top:5px; color:#9fd8ff; }
+  #minimap { position:fixed; left:12px; bottom:14px; z-index:10; pointer-events:none; opacity:.85; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hudTop">
+  <div id="aliveTxt"></div>
+  <div id="uniBars"></div>
+</div>
+<div id="feed"></div>
+<div id="playerBar">
+  <div id="pname"></div>
+  <div id="hpOuter"><div id="hpInner"></div></div>
+  <div id="cool"></div>
+</div>
+<canvas id="minimap" width="170" height="170"></canvas>
+
+<div id="startScreen" class="overlay">
+  <div class="panel">
+    <h1>⚡ TOURNOI DU POUVOIR — BATTLE ROYALE ⚡</h1>
+    <p class="rules" style="margin-top:10px">
+      Tu incarnes <b>Son Goku</b> (Univers 7). <b>72 combattants</b> de 8 univers s'affrontent : seul le dernier debout survit.<br>
+      🖱️ <b>Déplacement</b> : Goku avance en permanence vers le curseur de ta souris.<br>
+      👉 <b>Clic droit</b> : attaque normale (boule de ki).<br>
+      👊 <b>Clic gauche</b> : <b>KAMEHAMEHA</b> (rayon dévastateur, temps de recharge).<br>
+      ⭕ <b>L'arène rétrécit</b> à mesure que les combattants sont éliminés. Qui touche le bord est éliminé du ring !<br>
+      📊 Chaque combattant a un <b>niveau de 1 à 10</b> (Lutteur de base 1-3 · Guerrier confirmé 4-6 · Élite du tournoi 7-8 · Classe divine 9-10) qui détermine ses PV et son attaque.
+    </p>
+    <div id="roster"></div>
+    <button class="btn" id="startBtn">COMMENCER LE TOURNOI</button>
+  </div>
+</div>
+
+<div id="endScreen" class="overlay">
+  <div class="panel" style="text-align:center">
+    <div class="big" id="endTitle"></div>
+    <p class="rules" id="endSub" style="margin-top:14px;font-size:16px"></p>
+    <button class="btn" onclick="location.reload()">REJOUER</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+const UNIVERSES = {
+  2:  { name:"Univers 2 — Team Ribrianne", color:"#ff6fd8" },
+  3:  { name:"Univers 3 — Robots & Métal", color:"#8fd3ff" },
+  4:  { name:"Univers 4 — Les Sournois",   color:"#b07aff" },
+  6:  { name:"Univers 6 — Champa",         color:"#ffb84d" },
+  7:  { name:"Univers 7 — Beerus",         color:"#ff5533" },
+  9:  { name:"Univers 9 — Le Loup",        color:"#7fd45f" },
+  10: { name:"Univers 10 — Rumsshi",       color:"#ffe14d" },
+  11: { name:"Univers 11 — Pride Troopers",color:"#5fd7ff" },
+};
+
+const ROSTER = [
+  { n:"Ribrianne (Brianne de Château)", u:2, l:6 }, { n:"Kakunsa (Sanka Ku)", u:2, l:6 },
+  { n:"Vikal (Su Roas)", u:2, l:5 }, { n:"Zirloin", u:2, l:6 }, { n:"Rabanra", u:2, l:4 },
+  { n:"Zarbuto", u:2, l:4 }, { n:"Hermila", u:2, l:4 }, { n:"Prum", u:2, l:3 },
+  { n:"Jimizu", u:2, l:4 }, { n:"Saraheena", u:2, l:3 },
+  { n:"Katopesla", u:3, l:6 }, { n:"Paparoni", u:3, l:4 }, { n:"Maji Kayo", u:3, l:4 },
+  { n:"Koitsukai", u:3, l:3 }, { n:"Panchia", u:3, l:3 }, { n:"Bollarator", u:3, l:3 },
+  { n:"Nigrisshi", u:3, l:3 },
+  { n:"Ganos", u:4, l:5 }, { n:"Dercori", u:4, l:4 }, { n:"Caway", u:4, l:3 },
+  { n:"Monna", u:4, l:3 }, { n:"Gamisalas", u:4, l:3 }, { n:"Damom", u:4, l:3 },
+  { n:"Shantsa", u:4, l:3 },
+  { n:"Hit", u:6, l:8 }, { n:"Cabba", u:6, l:6 }, { n:"Kale", u:6, l:8 },
+  { n:"Caulifla", u:6, l:7 }, { n:"Frost", u:6, l:6 }, { n:"Botamo", u:6, l:4 },
+  { n:"Magetta", u:6, l:5 }, { n:"Dr. Rota", u:6, l:5 }, { n:"Saonel", u:6, l:7 },
+  { n:"Pirina", u:6, l:7 },
+  { n:"Son Goku", u:7, l:10, player:true }, { n:"Vegeta", u:7, l:9 }, { n:"Son Gohan", u:7, l:7 },
+  { n:"Freezer", u:7, l:9 }, { n:"Androïde 17", u:7, l:8 }, { n:"Androïde 18", u:7, l:7 },
+  { n:"Piccolo", u:7, l:7 }, { n:"Krillin", u:7, l:4 }, { n:"Tenshinhan", u:7, l:4 },
+  { n:"Tortue Géniale", u:7, l:4 },
+  { n:"Bergamo", u:9, l:7 }, { n:"Basil", u:9, l:5 }, { n:"Lavender", u:9, l:5 },
+  { n:"Hyssop", u:9, l:4 }, { n:"Chappil", u:9, l:4 }, { n:"Hop", u:9, l:4 },
+  { n:"Sorrel", u:9, l:3 }, { n:"Comfrey", u:9, l:3 }, { n:"Oregano", u:9, l:3 },
+  { n:"Roselle", u:9, l:3 },
+  { n:"Obuni", u:10, l:7 }, { n:"Methiop", u:10, l:5 }, { n:"Murichim", u:10, l:5 },
+  { n:"Napapa", u:10, l:4 }, { n:"Rubalt", u:10, l:4 }, { n:"Lilibeu", u:10, l:3 },
+  { n:"Jilcoly", u:10, l:3 }, { n:"Zumo", u:10, l:3 },
+  { n:"Jiren", u:11, l:10 }, { n:"Toppo", u:11, l:9 }, { n:"Dyspo", u:11, l:8 },
+  { n:"Kahseral", u:11, l:6 }, { n:"Cocotte", u:11, l:6 }, { n:"Tupper", u:11, l:4 },
+  { n:"Vuon", u:11, l:4 }, { n:"Zoire", u:11, l:4 }, { n:"Kettle", u:11, l:4 },
+  { n:"Kunshee", u:11, l:3 },
+];
+
+function category(lv){
+  if (lv >= 9) return "Classe divine";
+  if (lv >= 7) return "Élite du tournoi";
+  if (lv >= 4) return "Guerrier confirmé";
+  return "Lutteur de base";
+}
+function statsFor(lv){
+  return { hp: 100 + lv*60, atk: 9 + lv*3.1, speed: 195 + lv*9 };
+}
+
+const cv = document.getElementById("game"), ctx = cv.getContext("2d");
+const mm = document.getElementById("minimap"), mmx = mm.getContext("2d");
+let W=0, H=0;
+function resize(){ W = cv.width = innerWidth; H = cv.height = innerHeight; }
+addEventListener("resize", resize); resize();
+
+const mouse = { x: W/2, y: H/2 };
+addEventListener("mousemove", e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+addEventListener("contextmenu", e => e.preventDefault());
+addEventListener("mousedown", e => {
+  if (!running) return;
+  if (e.button === 0) tryBeam(player);
+  if (e.button === 2) tryBlast(player);
+});
+
+const TAU = Math.PI*2;
+let fighters = [], blasts = [], beams = [], particles = [], floaters = [];
+let arenaR = 3200, arenaTarget = 3200;
+let running = false, started = false, lastStage = 0, collapsing = false, collapseT = 0, collapseR = Infinity, ffa = false;
+const feed = document.getElementById("feed");
+
+function newFighter(d){
+  const s = statsFor(d.l);
+  const a = Math.random()*TAU, r = Math.random()*Math.sqrt(Math.random())*(arenaR*0.8);
+  return {
+    name:d.n, uni:d.u, lv:d.l, player:!!d.player, alive:true,
+    x: Math.cos(a)*r, y: Math.sin(a)*r,
+    hp:s.hp, maxHp:s.hp, atk:s.atk, speed: s.speed * (d.player ? 1.15 : 1),
+    r: 16 + d.l*0.9, ang: Math.random()*TAU,
+    coolN: Math.random()*1.5, coolB: 2+Math.random()*6, prot: 4,
+    retarget: 0, tx:0, ty:0, kb:{x:0,y:0},
+    aim: Math.random()*TAU,
+  };
+}
+function setup(){
+  fighters = ROSTER.map(newFighter);
+  player = fighters.find(f => f.player);
+  blasts=[]; beams=[]; particles=[]; floaters=[]; feed.innerHTML="";
+  arenaR = arenaTarget = 3200; lastStage = 0; collapsing = false; collapseT = 0; collapseR = Infinity; ffa = false;
+  document.getElementById("pname").textContent = `Son Goku — Univers 7 — Niveau 10 (${category(10)})`;
+}
+let player = null;
+
+function addFeed(txt, color){
+  const d = document.createElement("div");
+  d.className = "feedline"; d.style.color = color || "#fff";
+  d.textContent = txt; feed.appendChild(d);
+  setTimeout(()=>d.remove(), 6200);
+  while (feed.children.length > 9) feed.firstChild.remove();
+}
+
+function tryBlast(f){
+  if (!f.alive || f.coolN > 0) return;
+  f.coolN = f.player ? 0.45 : 1.4 + Math.random()*1.3;
+  const dmg = f.atk;
+  blasts.push({
+    x: f.x + Math.cos(f.aim)*f.r, y: f.y + Math.sin(f.aim)*f.r,
+    vx: Math.cos(f.aim)*720, vy: Math.sin(f.aim)*720,
+    dmg, owner: f, uni: f.uni, r: 7 + f.lv*0.4, life: 1.4,
+    color: UNIVERSES[f.uni].color,
+  });
+}
+function tryBeam(f){
+  if (!f.alive || f.coolB > 0) return;
+  f.coolB = f.player ? 3.2 : 8 + Math.random()*8;
+  const range = 620 + f.lv*35, halfW = 20 + f.lv*1.4, dmg = f.atk*3.4;
+  beams.push({ x:f.x, y:f.y, ang:f.aim, len:range, w:halfW, life:0.45, maxLife:0.45,
+               color: f.player ? "#7fdcff" : UNIVERSES[f.uni].color });
+  const cs = Math.cos(f.aim), sn = Math.sin(f.aim);
+  for (const t of fighters){
+    if (t === f || !t.alive || (t.uni === f.uni && !ffa)) continue;
+    const dx = t.x-f.x, dy = t.y-f.y;
+    const fwd = dx*cs + dy*sn, lat = Math.abs(-dx*sn + dy*cs);
+    if (fwd > 0 && fwd < range && lat < halfW + t.r) damage(t, dmg, f, 60);
+  }
+  for (let i=0;i<14;i++){
+    const d = f.aim + (Math.random()-0.5)*0.35, s = 300+Math.random()*500;
+    particles.push({ x:f.x+cs*f.r, y:f.y+sn*f.r, vx:Math.cos(d)*s, vy:Math.sin(d)*s, life:0.5, color:beams[beams.length-1].color, r:3 });
+  }
+}
+function damage(t, dmg, src, kb){
+  if (!t.alive || t.prot > 0) return;
+  t.hp -= dmg;
+  if (kb){
+    const dx = t.x - src.x, dy = t.y - src.y, d = Math.hypot(dx,dy)||1;
+    t.kb.x += dx/d*kb; t.kb.y += dy/d*kb;
+  }
+  floaters.push({ x:t.x, y:t.y-t.r-8, txt:Math.round(dmg), life:0.7,
+                  color: t.player ? "#ff5a5a" : "#ffe58a" });
+  if (t.hp <= 0) eliminate(t, src);
+}
+function eliminate(t, src){
+  t.alive = false;
+  for (let i=0;i<24;i++){
+    const a = Math.random()*TAU, s = 60+Math.random()*260;
+    particles.push({ x:t.x, y:t.y, vx:Math.cos(a)*s, vy:Math.sin(a)*s,
+                     life:0.6+Math.random()*0.5, color:UNIVERSES[t.uni].color, r:2+Math.random()*3 });
+  }
+  const killer = src && src !== t ? ` par ${src.name}` : "";
+  addFeed(`💥 ${t.name} est éliminé${killer} !`, UNIVERSES[t.uni].color);
+  const uniAlive = fighters.filter(f=>f.alive && f.uni===t.uni).length;
+  if (uniAlive === 0) addFeed(`⚠️ L'UNIVERS ${t.uni} EST EFFACÉ DU MONDE !`, "#ff4d4d");
+  if (t === player) endGame(false);
+  else checkVictory();
+}
+function checkVictory(){
+  if (!running || !player || !player.alive) return;
+  const others = fighters.filter(f=>f.alive && f!==player).length;
+  if (others === 0) endGame(true);
+}
+function endGame(win){
+  running = false;
+  document.getElementById("endTitle").textContent = win
+    ? "🏆 GOKU REMPORTE LE TOURNOI DU POUVOIR !" : "☠️ GOKU A ÉTÉ ÉLIMINÉ !";
+  const alive = fighters.filter(f=>f.alive && f!==player).length;
+  document.getElementById("endSub").textContent = win
+    ? "L'Univers 7 est sauvé. Zeno-sama est satisfait."
+    : `Il restait ${alive} combattant(s) en lice. Réessaie !`;
+  document.getElementById("endScreen").style.display = "flex";
+}
+
+function aiThink(f, dt){
+  f.retarget -= dt;
+  if (f.retarget <= 0){
+    f.retarget = 1.2 + Math.random()*1.6;
+    let best=null, bd=Infinity;
+    for (const t of fighters){
+      if (t === f || !t.alive || (t.uni === f.uni && !ffa)) continue;
+      const d = (t.x-f.x)**2 + (t.y-f.y)**2;
+      if (d < bd){ bd=d; best=t; }
+    }
+    f.target = best;
+  }
+  const dc = Math.hypot(f.x, f.y);
+  let avoid = false;
+  if (collapsing && dc > collapseR - 60){ f.tx = f.x*0.3; f.ty = f.y*0.3; avoid = true; }
+  else if (dc > arenaR - 90){ f.tx = f.x*0.5; f.ty = f.y*0.5; avoid = true; }
+  const t = f.target;
+  if (t && t.alive){
+    const d = Math.hypot(t.x-f.x, t.y-f.y);
+    if (!avoid){
+      const jitter = (Math.random()-0.5)*60;
+      if (d > 240){ f.tx = t.x + jitter; f.ty = t.y + jitter; }
+      else if (d < 130){ f.tx = f.x - (t.x-f.x); f.ty = f.y - (t.y-f.y); }
+      else { f.tx = f.x + Math.cos(f.aim+Math.PI/2)*150; f.ty = f.y + Math.sin(f.aim+Math.PI/2)*150; }
+    }
+    f.aim = Math.atan2(t.y-f.y, t.x-f.x) + (Math.random()-0.5)*0.18;
+    f.coolN -= dt;
+    if (d < 780 && f.coolN <= 0 && Math.random() < 0.8) tryBlast(f);
+    f.coolB -= dt;
+    if (d < 640 && f.coolB <= 0 && (f.lv >= 5 ? Math.random() < 0.25 : Math.random() < 0.06)) tryBeam(f);
+  } else if (!avoid){ f.tx = 0; f.ty = 0; }
+}
+
+function update(dt){
+  const aliveCount = fighters.filter(f=>f.alive).length;
+  arenaTarget = Math.max(330, 190 + 78*Math.pow(aliveCount, 0.85));
+  if (!ffa){
+    const aliveUnis = new Set(fighters.filter(f=>f.alive).map(f=>f.uni));
+    if (aliveUnis.size <= 1 && aliveCount >= 2){
+      ffa = true;
+      addFeed("⚔️ DERNIER SURVIVANT ! Tous les combattants restants s'affrontent !", "#ffd76e");
+    }
+  }
+  if ((aliveCount <= 4 || arenaR <= 360) && !collapsing){
+    collapsing = true; collapseT = 0;
+    addFeed("⚡ ZENO-SAMA S'IMPATIENTE : L'ARÈNE SE DÉSINTÈGRE !", "#ff4d4d");
+  }
+  if (collapsing){
+    collapseT += dt;
+    collapseR = Math.max(0, arenaR - 34*collapseT);
+    for (const f of fighters){
+      if (!f.alive) continue;
+      if (Math.hypot(f.x, f.y) > collapseR){
+        f.hp -= 60*dt;
+        if (Math.random() < dt*8)
+          floaters.push({ x:f.x, y:f.y-f.r-8, txt:"X", life:0.4, color:"#ff4d4d" });
+        if (f.hp <= 0) eliminate(f, null);
+      }
+    }
+  } else collapseR = Infinity;
+  const stage = Math.floor(arenaR/150);
+  if (stage < lastStage){ addFeed("⭕ L'arène se rétrécit !", "#ffd76e"); }
+  lastStage = stage;
+  arenaR += (arenaTarget - arenaR) * Math.min(1, dt*0.35);
+
+  for (const f of fighters){
+    if (!f.alive) continue;
+    f.coolN = Math.max(0, f.coolN-dt);
+    f.coolB = Math.max(0, f.coolB-dt);
+    f.prot = Math.max(0, (f.prot||0)-dt);
+    if (f.player){
+      const wx = camera.x + (mouse.x - W/2)/camScale;
+      const wy = camera.y + (mouse.y - H/2)/camScale;
+      f.tx = wx; f.ty = wy;
+      f.aim = Math.atan2(wy-f.y, wx-f.x);
+    } else aiThink(f, dt);
+    const dx = f.tx-f.x, dy = f.ty-f.y, d = Math.hypot(dx,dy);
+    let mx=0, my=0;
+    if (d > 4){ mx = dx/d*f.speed; my = dy/d*f.speed; }
+    f.x += (mx + f.kb.x)*dt; f.y += (my + f.kb.y)*dt;
+    f.kb.x *= Math.pow(0.02, dt); f.kb.y *= Math.pow(0.02, dt);
+    if (Math.hypot(f.x, f.y) > arenaR - f.r*0.3) eliminate(f, null);
+  }
+
+  for (let i=0;i<fighters.length;i++){
+    const a = fighters[i];
+    if (!a.alive) continue;
+    for (let j=i+1;j<fighters.length;j++){
+      const b = fighters[j];
+      if (!b.alive) continue;
+      const dx = b.x-a.x, dy = b.y-a.y, d = Math.hypot(dx,dy), min = a.r+b.r;
+      if (d > 0 && d < min){
+        const push = (min-d)/2, nx = dx/d, ny = dy/d;
+        a.x -= nx*push; a.y -= ny*push;
+        b.x += nx*push; b.y += ny*push;
+      }
+    }
+  }
+
+  for (let i=blasts.length-1;i>=0;i--){
+    const b = blasts[i];
+    b.x += b.vx*dt; b.y += b.vy*dt; b.life -= dt;
+    let hit = false;
+    for (const f of fighters){
+      if (!f.alive || f === b.owner || (f.uni === b.uni && !ffa)) continue;
+      if ((f.x-b.x)**2 + (f.y-b.y)**2 < (f.r+b.r)**2){ damage(f, b.dmg, b.owner, 150); hit = true; break; }
+    }
+    if (hit || b.life <= 0 || Math.hypot(b.x,b.y) > arenaR+50){
+      for (let k=0;k<6;k++){
+        const a = Math.random()*TAU, s = 40+Math.random()*120;
+        particles.push({ x:b.x, y:b.y, vx:Math.cos(a)*s, vy:Math.sin(a)*s, life:0.3, color:b.color, r:2 });
+      }
+      blasts.splice(i,1);
+    }
+  }
+  for (let i=beams.length-1;i>=0;i--){ beams[i].life -= dt; if (beams[i].life<=0) beams.splice(i,1); }
+  for (let i=particles.length-1;i>=0;i--){
+    const p = particles[i];
+    p.x+=p.vx*dt; p.y+=p.vy*dt; p.life-=dt;
+    if (p.life<=0) particles.splice(i,1);
+  }
+  for (let i=floaters.length-1;i>=0;i--){
+    const fl = floaters[i];
+    fl.y -= 40*dt; fl.life -= dt;
+    if (fl.life<=0) floaters.splice(i,1);
+  }
+}
+
+const camera = { x:0, y:0 };
+let camScale = 0.85;
+function draw(){
+  ctx.fillStyle = "#05060f"; ctx.fillRect(0,0,W,H);
+  ctx.save();
+  ctx.translate(W/2, H/2); ctx.scale(camScale, camScale); ctx.translate(-camera.x, -camera.y);
+
+  const g = ctx.createRadialGradient(0,0,arenaR*0.55, 0,0,arenaR*1.05);
+  g.addColorStop(0,"#101533"); g.addColorStop(0.85,"#0a0d22"); g.addColorStop(1,"#05060f");
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0,0,arenaR,0,TAU); ctx.fill();
+
+  ctx.strokeStyle = "#1c2450"; ctx.lineWidth = 1.5;
+  const step = 160;
+  for (let x = -arenaR; x <= arenaR; x += step){
+    const yLen = Math.sqrt(arenaR*arenaR - x*x);
+    ctx.beginPath(); ctx.moveTo(x,-yLen); ctx.lineTo(x,yLen); ctx.stroke();
+  }
+  for (let y = -arenaR; y <= arenaR; y += step){
+    const xLen = Math.sqrt(arenaR*arenaR - y*y);
+    ctx.beginPath(); ctx.moveTo(-xLen,y); ctx.lineTo(xLen,y); ctx.stroke();
+  }
+
+  ctx.lineWidth = 8; ctx.strokeStyle = "#ff4d6d";
+  ctx.shadowColor = "#ff4d6d"; ctx.shadowBlur = 25;
+  ctx.beginPath(); ctx.arc(0,0,arenaR,0,TAU); ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = 2; ctx.strokeStyle = "#ffffff44";
+  ctx.beginPath(); ctx.arc(0,0,arenaR-14,0,TAU); ctx.stroke();
+  if (collapsing){
+    ctx.lineWidth = 6; ctx.strokeStyle = "#ff4d4d";
+    ctx.shadowColor = "#ff4d4d"; ctx.shadowBlur = 20;
+    ctx.setLineDash([18, 12]);
+    ctx.beginPath(); ctx.arc(0,0,collapseR,0,TAU); ctx.stroke();
+    ctx.setLineDash([]); ctx.shadowBlur = 0;
+  }
+
+  for (const b of beams){
+    const a = b.life/b.maxLife;
+    ctx.save();
+    ctx.translate(b.x,b.y); ctx.rotate(b.ang);
+    ctx.globalAlpha = a;
+    const grd = ctx.createLinearGradient(0,0,b.len,0);
+    grd.addColorStop(0,"#ffffff"); grd.addColorStop(0.2,b.color); grd.addColorStop(1,"transparent");
+    ctx.fillStyle = grd;
+    ctx.shadowColor = b.color; ctx.shadowBlur = 30;
+    ctx.fillRect(0, -b.w*a, b.len, b.w*2*a);
+    ctx.restore();
+  }
+  for (const b of blasts){
+    ctx.fillStyle = "#fff"; ctx.shadowColor = b.color; ctx.shadowBlur = 15;
+    ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,TAU); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.globalAlpha = 0.5; ctx.fillStyle = b.color;
+    ctx.beginPath(); ctx.arc(b.x,b.y,b.r*2,0,TAU); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  for (const p of particles){
+    ctx.globalAlpha = Math.max(0,p.life*2);
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,TAU); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  for (const f of fighters){
+    if (!f.alive) continue;
+    const col = UNIVERSES[f.uni].color;
+    ctx.fillStyle = "#0008";
+    ctx.beginPath(); ctx.ellipse(f.x, f.y+f.r*0.8, f.r*0.9, f.r*0.4, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = f.player ? "#ff8008" : "#20244a";
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, TAU); ctx.fill();
+    ctx.lineWidth = f.player ? 4 : 2.5;
+    ctx.strokeStyle = col;
+    ctx.shadowColor = col; ctx.shadowBlur = f.player ? 20 : 8;
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, TAU); ctx.stroke();
+    ctx.shadowBlur = 0;
+    if (f.player){
+      ctx.globalAlpha = 0.35 + 0.15*Math.sin(performance.now()/120);
+      ctx.strokeStyle = "#ffd76e"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.r+7, 0, TAU); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    if (f.prot > 0){
+      ctx.globalAlpha = 0.6;
+      ctx.strokeStyle = "#9fd8ff"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.r+11, 0, TAU); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    ctx.strokeStyle = "#ffffff66"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(f.x, f.y);
+    ctx.lineTo(f.x+Math.cos(f.aim)*(f.r+9), f.y+Math.sin(f.aim)*(f.r+9)); ctx.stroke();
+    const bw = 46, top = f.y - f.r - 16;
+    ctx.fillStyle = "#000a"; ctx.fillRect(f.x-bw/2, top, bw, 5);
+    ctx.fillStyle = f.player ? "#ffd76e" : "#ff5a5a";
+    ctx.fillRect(f.x-bw/2, top, bw*Math.max(0,f.hp/f.maxHp), 5);
+    ctx.font = "bold 11px Segoe UI"; ctx.textAlign = "center";
+    ctx.fillStyle = f.player ? "#ffe9b8" : "#dfe4ff";
+    ctx.fillText(`${f.name} [${f.lv}]`, f.x, top-4);
+  }
+  for (const fl of floaters){
+    ctx.globalAlpha = Math.min(1, fl.life*2);
+    ctx.font = "bold 14px Segoe UI"; ctx.fillStyle = fl.color; ctx.textAlign = "center";
+    ctx.fillText(fl.txt, fl.x, fl.y);
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+
+  ctx.strokeStyle = "#ffd76e"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(mouse.x, mouse.y, 9, 0, TAU); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(mouse.x-14,mouse.y); ctx.lineTo(mouse.x+14,mouse.y);
+  ctx.moveTo(mouse.x,mouse.y-14); ctx.lineTo(mouse.x,mouse.y+14); ctx.stroke();
+
+  drawMinimap();
+}
+function drawMinimap(){
+  mmx.clearRect(0,0,170,170);
+  mmx.fillStyle = "#0a0d2288"; mmx.fillRect(0,0,170,170);
+  const s = 80/arenaR, cx = 85, cy = 85;
+  mmx.strokeStyle = "#ff4d6d"; mmx.lineWidth = 2;
+  mmx.beginPath(); mmx.arc(cx,cy,80,0,TAU); mmx.stroke();
+  for (const f of fighters){
+    if (!f.alive) continue;
+    mmx.fillStyle = f.player ? "#ffd76e" : UNIVERSES[f.uni].color;
+    mmx.beginPath(); mmx.arc(cx+f.x*s, cy+f.y*s, f.player?4:2.2, 0, TAU); mmx.fill();
+  }
+}
+
+function updateHUD(){
+  const alive = fighters.filter(f=>f.alive).length;
+  document.getElementById("aliveTxt").textContent = `⚡ Combattants restants : ${alive} / ${ROSTER.length}`;
+  let html = "";
+  for (const [id,u] of Object.entries(UNIVERSES)){
+    const n = fighters.filter(f=>f.alive && f.uni==id).length;
+    html += `<div class="ub" style="color:${u.color}"><span style="width:66px;color:#cfd4ff">U${id}</span>
+             <span class="bar" style="width:${n*10}px"></span><span style="color:#cfd4ff">${n}</span></div>`;
+  }
+  document.getElementById("uniBars").innerHTML = html;
+  if (player){
+    document.getElementById("hpInner").style.width = Math.max(0, player.hp/player.maxHp*100) + "%";
+    document.getElementById("cool").textContent =
+      `Ki (clic droit) : PRÊT  |  Kamehameha (clic gauche) : ${player.coolB>0 ? player.coolB.toFixed(1)+"s" : "PRÊT ⚡"}`;
+  }
+}
+
+function buildRoster(){
+  const el = document.getElementById("roster");
+  const catLabel = { "Classe divine":"9-10", "Élite du tournoi":"7-8", "Guerrier confirmé":"4-6", "Lutteur de base":"1-3" };
+  let html = "";
+  for (const [id,u] of Object.entries(UNIVERSES)){
+    html += `<div class="uni-card"><div class="uni-title" style="color:${u.color}">${u.name}</div>`;
+    for (const f of ROSTER.filter(r=>r.u==id).sort((a,b)=>b.l-a.l)){
+      html += `<div class="fighter-row"><span>${f.n}</span>
+               <span class="lv" style="color:${u.color}">Nv.${f.l}<span class="cat">${catLabel[category(f.l)]}</span></span></div>`;
+    }
+    html += `</div>`;
+  }
+  el.innerHTML = `<h2>Les 72 combattants (niveau 1-10 par catégorie)</h2><div class="uni-grid">${html}</div>`;
+}
+buildRoster();
+document.getElementById("startBtn").onclick = () => {
+  document.getElementById("startScreen").style.display = "none";
+  setup(); started = true; running = true;
+  addFeed("🔥 « FIGHT ! » Le Tournoi du Pouvoir commence !", "#ffd76e");
+};
+
+let last = performance.now();
+function loop(now){
+  const dt = Math.min(0.033, (now-last)/1000); last = now;
+  if (started){
+    if (running) update(dt);
+    if (player){
+      camera.x += (player.x - camera.x)*Math.min(1, dt*6);
+      camera.y += (player.y - camera.y)*Math.min(1, dt*6);
+    }
+    draw(); updateHUD();
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
